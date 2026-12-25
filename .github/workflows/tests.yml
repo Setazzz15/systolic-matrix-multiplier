@@ -1,0 +1,32 @@
+name: tests
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  multiplier:
+    name: 1,000 matrix products against NumPy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update && sudo apt-get install -y verilator python3-numpy
+      - run: bash tb/run_verilator.sh
+
+  conv1:
+    name: conv1 engine against NumPy and the board
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update && sudo apt-get install -y verilator python3-numpy
+      - run: bash tb/run_conv1_engine.sh
+      - run: bash tb/run_conv1_engine.sh 2x2
+
+  bugs:
+    name: 20 planted bugs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update && sudo apt-get install -y verilator python3-numpy
+      - run: python3 tb/plant_bugs.py
