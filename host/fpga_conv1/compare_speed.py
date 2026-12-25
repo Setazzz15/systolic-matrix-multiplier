@@ -177,7 +177,7 @@ def main():
         software = sum(link.run_row(y, MODE_SOFTWARE)[1] for y in range(OUT_H)) / CLOCK_HZ
         how = "measured on the whole image"
     else:
-        # One row, a few of the 16 filter pairs, scaled up. Every row and pair costs the same.
+        # One row, a few of the 16 filter pairs, scaled up. In software the time depends a bit on the pixels.
         cpu_fed = link.run_row(0, MODE_CPU_FED, nfp=2)[1] * 8 * OUT_H / CLOCK_HZ
         software = link.run_row(0, MODE_SOFTWARE, nfp=1)[1] * 16 * OUT_H / CLOCK_HZ
         how = "scaled up from a sample; use --full-baselines to measure all of it"

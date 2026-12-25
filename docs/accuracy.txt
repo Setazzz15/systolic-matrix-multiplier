@@ -1,0 +1,19 @@
+host/fpga_conv1/test_accuracy.py with model.pt from Adv_Attack (the network on the board):
+
+conv1 in PyTorch (float)      7035 of 10000 right, 70.35%
+conv1 as on the FPGA (8 bit)  7041 of 10000 right, 70.41%
+same answer from both         9931 of 10000
+   airplane     77.1%
+   automobile   80.4%
+   bird         59.9%
+   cat          52.6%
+   deer         64.9%
+   dog          56.9%
+   frog         78.6%
+   horse        74.5%
+   ship         82.0%
+   truck        77.2%
+
+tb/run_conv1_engine.sh with the first 1,000 of these images:
+
+TB PASS: 1000 images, 25088000 results matched NumPy, 42168 clocks per image.

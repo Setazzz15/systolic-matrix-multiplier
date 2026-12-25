@@ -32,6 +32,7 @@ The first run offers to download the CIFAR-10 test set (163 MB) into `../Data`, 
 | `fpga_link.py` | The serial protocol: upload weights, upload an image, ask for output rows. |
 | `compare_speed.py` | Runs both models, checks they agree, prints the timing table. |
 | `fpga_emulator.py` | Software stand-in for the board, used by `--emulate`. |
+| `test_accuracy.py` | All 10,000 test images, with conv1 in floating point and as on the FPGA. No board needed. |
 
 ## How conv1 gets onto the board
 

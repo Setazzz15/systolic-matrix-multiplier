@@ -35,3 +35,6 @@ Matrix_multiplier.srcs/sources_1/bd/*/ui/
 # Host side: dataset and trained model are downloaded or trained locally
 host/Data/
 *.pt
+
+# 1,000 test images written by test_accuracy.py --export
+cifar/
