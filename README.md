@@ -1,240 +1,262 @@
-# Systolic matrix multiplier on an Artix-7, driven by a RISC-V soft CPU
+# Speeding up a CNN layer on a small FPGA
 
-A parameterized N x N systolic array that multiplies signed 8-bit matrices, written in
-SystemVerilog and running on a Digilent Cmod A7-35T (Xilinx `xc7a35tcpg236-1`).
-On the board it sits behind AXI4-Lite next to a PicoRV32 CPU, and an 8 x 8 instance
-computes the first convolution layer of a small CNN.
+[![tests](https://github.com/Setazzz15/systolic-matrix-multiplier/actions/workflows/tests.yml/badge.svg)](https://github.com/Setazzz15/systolic-matrix-multiplier/actions/workflows/tests.yml)
 
-| | |
+**The goal:** A small CPU is very slow at running a neural network, because it does one multiplication after the
+other. I had already trained a CNN, so I put a small RISC-V CPU into an FPGA and built a systolic array next to it. The
+array should calculate the first layer of the CNN much faster than this CPU can, without making the network worse.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/animation/array_dark.gif">
+  <img src="docs/animation/array_light.gif" alt="Animation of the 8 x 8 array: pixels move in from the left and weights from the top, 64 sums build up in 90 clocks, and after 448 of these jobs the 32 result pictures of a horse are finished, after 0.88 ms" width="100%">
+</picture>
+
+*This is my real design in simulation, clock by clock, with a CIFAR-10 picture and the weights that are on the board.*
+
+**Did it work?** Yes, the array is about **76,000 times faster**. It's a direct comparison: the CPU and the array are
+inside the same FPGA, run at the same clock and do the same calculation, the first layer for one image.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/graphs/cpu_against_array_dark.png">
+  <img src="docs/graphs/cpu_against_array_light.png" alt="First CNN layer of one image inside the same FPGA at 48 MHz: small RISC-V CPU about 67 s, 8 x 8 systolic array 0.88 ms" width="720">
+</picture>
+
+| | Small RISC-V CPU | My 8 x 8 systolic array |
+|---|---|---|
+| Clock | 48 MHz | 48 MHz |
+| Clocks for one image | about 3.2 billion | **42,168** |
+| Time for one image | about 67 s | **0.88 ms** |
+| Multiply-adds per second | about 28,000 | **about 2.1 billion** |
+
+The difference is this big because the CPU is a very small one: it has no multiply instruction and gets every
+instruction over the bus, so it needs about 1,700 clocks for every multiply-add. I measured it at 48 MHz on a small
+part of the image and scaled that up to 67 s.
+
+Both times are for the calculation only. Sending the results over the cable to my PC takes about 5 s per image. That
+can be fixed later, see [Next steps](#next-steps).
+
+**How do I know it's right?** I sent 1,000 real pictures through the design in simulation and compared all **25 million
+results** with NumPy. Every single one is the same, and so are the 25,088 results that I got back from the real board. I
+also tested the tests: I put 20 bugs into copies of the design, one at a time, and **all 20 were noticed**.
+
+**Why isn't the network more accurate now?** Because it's still the same network. The FPGA doesn't train anything,
+it only does the calculation. The network gets 70% of the CIFAR-10 test images right in PyTorch, and still 70% when
+the first layer is calculated the way the FPGA does it. That's what I wanted: faster, and just as good.
+
+**What is this good for?** Cameras, drones and sensors often only have a small chip and no PC. The CPU on it is often
+too slow for a neural network, so a block like this does the heavy part. The chips for AI in data centers use the same
+idea: Google's first TPU is built around a [systolic array with 65,536 multipliers](https://arxiv.org/abs/1704.04760).
+Mine has 64, on a small Artix-7 board (Digilent Cmod A7-35T). It only does the first layer, and the rest of the
+network runs on my PC.
+
+## The network is just as good
+
+The FPGA only works with integers, so pixels and weights are rounded to 8 bits. That could make the network worse, so
+I checked it on all 10,000 CIFAR-10 test images:
+
+| First layer calculated | Right on 10,000 test images |
 |---|---|
-| Operation | `C = A x B`, A is N x K, B is K x N, K = 1 to 75. Signed 8-bit in, signed 32-bit out |
-| Latency | `K + 2N - 1` clocks from start to done (a square N x N product is `3N - 1`) |
-| Clock on the board | 48 MHz, timing met with 5.52 ns of slack (about 65 MHz possible as placed) |
-| Whole design on the FPGA | 13,800 LUTs (66%), 15,521 flip-flops (37%), 23 block RAM tiles (46%), 0 DSPs |
-| Verification | 1,000 jobs per run checked against a NumPy reference, five array sizes; full-system simulation; self-test on the board |
+| in PyTorch, floating point | 7,035 (70.35%) |
+| on the PC with the same 8-bit sums as the FPGA | 7,041 (70.41%) |
 
-## Block diagram
+Both give the same answer on 9,931 of the 10,000 images, and the 6 extra right ones are chance, not an improvement.
+I did this check on the PC, because 10,000 images on the board would take about 14 hours.
+
+## How I tested it
+
+The FPGA has to calculate exactly the same sums as NumPy:
+
+| Test | What it compares | Result |
+|---|---|---|
+| Real board | All 25,088 results of one test image (random pixels, the CNN's real weights) against NumPy | all the same |
+| Real board | 3 real CIFAR-10 images, whole network against PyTorch | same answer for all 3 |
+| Multiplier, simulation | 1,000 random matrix products in five array sizes against NumPy | all the same, always the exact number of clocks |
+| conv1 engine, simulation | 10 images, also the one from the board and the largest possible sums | all 250,880 results the same |
+| conv1 engine, simulation | 1,000 real CIFAR-10 test images against NumPy | all 25,088,000 results the same |
+| The tests themselves | 20 bugs, put into a copy of the design one at a time | all 20 noticed |
+
+The simulation needs exactly as many clocks as the real board: 42,168 per image.
+
+All of these except the board and the CIFAR-10 images run again on GitHub after every push.
+
+## Why I built this
+
+A friend of mine did a project on matrix multiplication, and that got me interested. I had already made a CNN
+earlier, and I wanted to see if I could speed it up.
+
+I picked an FPGA because it can do a lot of steps in parallel, and I wanted to see for myself how much faster
+that really is. What I like about this project is that the before and after are so clear: the same layer on the
+same chip, once on a small CPU and once on the array.
+
+I used a systolic array because it suits an FPGA well. Every cell only talks to its neighbours, so the wires stay
+short and the layout is regular. The speed itself comes from 64 multipliers working at the same time, and at this
+size other parallel layouts, like adder trees, could be just as good.
+
+## How it works
+
+The network is a small PyTorch CNN with two convolution layers and two linear layers, from my earlier project
+[Adv_Attack](https://github.com/Setazzz15/Adv_Attack). The first layer runs on the FPGA and the rest on the PC. How the
+training went is in [docs/details.md](docs/details.md#training-the-cnn).
 
 ```mermaid
 flowchart LR
-    OSC[12 MHz oscillator] --> MMCM[Clocking Wizard<br/>48 MHz]
     PC[PC over USB serial] <--> UART
-    CPU[PicoRV32<br/>RV32I soft CPU] -->|AXI4-Lite| SC[SmartConnect]
-    SC --> RAM[Block RAM, 64 KB<br/>program and data<br/>0x0000_0000]
-    SC --> MAT[AXIMatrix<br/>0x1000_0000]
-    SC --> UART[AXI UART Lite<br/>0x2000_0000]
-    SC --> CONV[AXIConv<br/>0x3000_0000]
-    MAT --> CTRL[systolic_controller<br/>N = 2, K_MAX = 75]
-    CTRL --> A2[Systolic_NxN<br/>2 x 2, 4 PEs]
-    CONV --> ENG[conv1_engine<br/>image, weight and result RAMs]
-    ENG --> A8[Systolic_NxN<br/>8 x 8, 64 PEs]
+    CPU[PicoRV32<br/>RISC-V CPU] -->|AXI4-Lite| SC[SmartConnect]
+    SC --> RAM[Block RAM, 64 KB<br/>program and data]
+    SC --> UART[AXI UART Lite]
+    SC --> MAT[AXIMatrix<br/>2 x 2 array, fed by the CPU]
+    SC --> CONV[AXIConv<br/>conv1 engine]
+    CONV --> A8[8 x 8 array, 64 PEs<br/>fed from its own block RAM]
 ```
 
-The array itself (`Systolic_NxN.sv`, shown for N = 2):
+Pixels enter the array from the left and weights from the top. Every processing element (`pe.sv`) multiplies
+the two numbers it gets, adds the result to its own sum, and passes both numbers on to its neighbours.
+
+Row `i` and column `i` start `i` clocks late. That way the right pixel always meets the right weight.
+
+The 8 x 8 array works on 8 positions of the image and 8 filters at the same time. It reads 8 pixels in every
+clock, but a block RAM can only read 2, so the image is stored 4 times. That's more than it needs: because of the
+stagger, at most 3 of those 8 pixels are different, so 2 copies would be enough.
+
+After 90 clocks all 64 sums are ready. They get copied out in one clock and are stored one by one, while the
+array is already working on the next job.
+
+## Step by step
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/graphs/time_per_step_dark.png">
+  <img src="docs/graphs/time_per_step_light.png" alt="Time for the first CNN layer of one image: CPU alone 267 s, 2 x 2 array fed by the CPU 25 s, fed from block RAM 40.8 ms, at 48 MHz 10.2 ms, 8 x 8 array 0.88 ms" width="720">
+</picture>
+
+The first three steps ran at 12 MHz, the last two at 48 MHz. At 48 MHz the CPU alone needs 67 s and not 267 s, so
+that's the number to compare the 0.88 ms with.
+
+After step 3 the serial link was already the slowest part, but I wanted to see how fast the array itself can get.
+
+1. **CPU alone, 267 s.** A PicoRV32 does the whole layer in software at 12 MHz. It has no multiply
+   instruction, so every multiplication is a loop of shifts and adds. It can also be built with one, but I haven't
+   measured that version.
+2. **2 x 2 array, 25 s.** The array multiplies, but the CPU still brings every number over the bus. Out of
+   48,300 clocks per job the array works for 78. The rest is waiting for the CPU.
+3. **Fed from block RAM, 40.8 ms.** The image and the weights now sit in block RAM right next to the array,
+   and a few counters work out which number each lane needs next. During a row the CPU only says start. Same 4
+   multipliers as before, 619 times faster.
+4. **48 MHz, 10.2 ms.** Timing had a lot of room at 12 MHz, so I made the clock 4 times faster.
+5. **8 x 8 array, 0.88 ms.** 16 times more multipliers only made it 11.6 times faster, for three reasons:
+   - A row has 28 positions. That's not a multiple of 8, so the array does 32 and throws 4 away.
+   - The numbers have a longer way through the bigger array, 90 clocks per job and not 78.
+   - Storing the last 64 results takes 66 more clocks per row.
+
+   That's 45 multiply-adds per clock out of 64 possible, so the array is 70% busy. The 2 x 2 array was at 96%
+   when it was fed from block RAM.
+
+The last three times go from the start until the results are in the engine's own block RAM.
+
+## What was hard
+
+In the order I did it:
+
+1. **Understanding the systolic array.** I first built a 2 x 2 array to understand how the numbers move
+   (`systolic_2x2.sv`), and then scaling it up to N x N was pretty challenging too.
+2. **Vivado.** Finding all the components and connecting the CPU, the memory and the UART was completely new to
+   me, and pretty complicated.
+3. **Connecting it to the real CNN.** This took me the longest. The array was fast, but with the CPU feeding it, it
+   was waiting almost all the time (step 2 above). It needed its own way to get the right pixel and the right weight
+   to every lane in every clock, without the CPU. That became the conv1 engine in step 3.
+
+## Size and speed
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/graphs/chip_use_dark.png">
+  <img src="docs/graphs/chip_use_light.png" alt="Chip use, 2 x 2 array against 8 x 8 array: LUTs 34% and 66%, flip-flops 26% and 37%, block RAMs 38% and 46%, DSP multipliers 0% and 0%" width="720">
+</picture>
+
+The old 2 x 2 array is still on the chip next to the 8 x 8 one, so that the old way can still be measured.
+
+The clock is 48 MHz with 5.5 ns of slack, and Vivado estimates 0.31 W for the whole design. The reports are in
+[`reports/`](reports), and [docs/details.md](docs/details.md) has the register maps, clock counts and timing.
+
+## What's slow now
+
+The calculation is not the slow part any more. The serial cable to my PC is. One image takes about 5 s in total, and
+that's for every image, because each one has its own results to send back.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/graphs/where_the_time_goes_dark.png">
+  <img src="docs/graphs/where_the_time_goes_light.png" alt="Time for every image: sending it 160 ms, computing 0.88 ms, getting the results back 4,927 ms" width="720">
+</picture>
+
+The board sends back 25,088 results of 4 bytes, about 100 KB per image, over a UART at 230,400 baud. Before that the
+CPU copies every result over the bus, and I estimate about 0.1 s per image for that.
+
+## Next steps
+
+These are ideas, I haven't built them yet:
+
+- **Send less over the cable.** With ReLU and pooling on the chip too, and 8-bit results, 16 times less would have to
+  go back. I estimate about 0.5 s per image then, and not 5 s.
+- **More layers on the chip.** The first layer is about a quarter of all the multiplications in the network. With all
+  four layers on the chip, only 10 numbers per image would have to go back. But the last two layers have 412,160
+  weights, and that's more than the chip's own memory can hold.
+- **A faster clock.** The ten slowest paths in the design are all the reset of the PEs. The same signal also clears the
+  sums after every job, so it goes to about 3,000 inputs. It's almost only wire delay, so the multipliers are not the
+  limit yet.
+- **Use the DSP blocks.** Vivado built all 64 multipliers out of LUTs, and the 90 DSP blocks of the chip are empty.
+  Moving the multipliers there would free a big part of the logic.
+
+## Run it
+
+The tests need Verilator 5 and NumPy (Linux or WSL):
 
 ```
-               b_in[0]       b_in[1]
-                  |             |
-                  v             v
-  a_in[0] --> [ PE 0,0 ] --> [ PE 0,1 ]
-                  |             |
-                  v             v
-  a_in[1] --> [ PE 1,0 ] --> [ PE 1,1 ]
+bash tb/run_verilator.sh        # the multiplier
+bash tb/run_conv1_engine.sh     # the conv1 engine, add 2x2 for the first version
+python3 tb/plant_bugs.py        # the 20 bugs, takes a few minutes
 ```
 
-Each processing element (`pe.sv`) registers its A input and passes it right, registers its
-B input and passes it down, and adds `A * B` to its own 32-bit sum when both are valid.
-`PE[i][j]` ends up holding `C[i][j]`.
-
-`systolic_controller.sv` feeds the array. Row `i` and column `i` start `i` clocks after
-row 0 and column 0, so term `k` of row `i` and term `k` of column `j` arrive at
-`PE[i][j]` on the same clock, `k + i + j` clocks after the first term enters.
-
-## Interface
-
-### `systolic_controller` (the multiplier core)
-
-| Port | Dir | Width | Meaning |
-|---|---|---|---|
-| `clk`, `rst` | in | 1 | Rising-edge clock, synchronous active-high reset |
-| `start` | in | 1 | Starts a job when `busy` is 0 and `k_len` is legal. Ignored otherwise |
-| `k_len` | in | `clog2(K_MAX+1)` | Terms per dot product, 1 to `K_MAX` |
-| `A[N][K_MAX]` | in | 8, signed | Row operands. Latched on the accepting clock |
-| `B[K_MAX][N]` | in | 8, signed | Column operands. Latched on the accepting clock |
-| `busy` | out | 1 | High for the whole job |
-| `done` | out | 1 | One-clock pulse when all N x N sums are final |
-| `C[N][N]` | out | 32, signed | Results. Hold until the next accepted start or reset |
-
-Parameters: `N` (array is N x N) and `K_MAX` (longest dot product, 75 here because one
-5 x 5 x 3 convolution patch has 75 terms). The largest possible sum is
-75 x 128 x 128 = 1,228,800, so a 32-bit accumulator cannot overflow.
-
-### `AXIMatrix` (AXI4-Lite wrapper around a 2 x 2 controller, at `0x1000_0000`)
-
-| Offset | Register | Access | Meaning |
-|---|---|---|---|
-| `0x00` | CONTROL | W | bit 0 = START |
-| | | R | bit 0 = BUSY, bit 1 = DONE (stays set until the next START) |
-| `0x04` | K_LEN | R/W | 1 to 75. Resets to 75 |
-| `0x08` | TERM_INDEX | R/W | Which term the next TERM_DATA write goes to |
-| `0x0C` | TERM_DATA | W | Bytes low to high: `A[0][k]`, `A[1][k]`, `B[k][0]`, `B[k][1]`. TERM_INDEX then increments |
-| `0x10` to `0x1C` | C00, C01, C10, C11 | R | Signed 32-bit results |
-
-Illegal writes (START while busy, K_LEN out of range, unknown address) return SLVERR.
-`AXIConv` has its own map, described in `soc/README_phase4.md`.
-
-## Cycles per multiply
-
-Latency is `K + 2N - 1` clocks from the clock that accepts `start` to the clock where
-`done` is high: K clocks to feed the terms, `2(N - 1)` for the last term to reach the
-bottom-right PE, and one to register the final sum. The testbench checks this exact
-count on every job. A new job can start on the clock after `done`.
-
-| Array | Job | Clocks | Time at 48 MHz |
-|---|---|---|---|
-| 2 x 2 | 2 x 2 times 2 x 2 (K = 2) | 5 | 104 ns |
-| 2 x 2 | K = 75 (one conv patch, two filters) | 78 | 1.63 µs |
-| 4 x 4 | 4 x 4 times 4 x 4 (K = 4) | 11 | 229 ns |
-| 8 x 8 | 8 x 8 times 8 x 8 (K = 8) | 23 | 479 ns |
-| 8 x 8 | K = 75 (eight conv patches, eight filters) | 90 | 1.88 µs |
-
-Only the 2 x 2 and 8 x 8 arrays are built into the bitstream. The 4 x 4 row is from simulation.
-
-Measured on the board, the array is not the bottleneck when the CPU feeds it. A K = 75
-job through `AXIMatrix` takes 45,900 clocks, of which the array computes for 78. The
-rest is the CPU writing 75 operand words over AXI. That is why `conv1_engine` reads its
-operands straight from block RAM.
-
-## Timing and resources
-
-Vivado 2025.2, `xc7a35tcpg236-1`, whole design (`matrix_soc_wrapper`), routed.
-
-| | Value | Source |
-|---|---|---|
-| Clock constraint | 48 MHz (20.833 ns), from the 12 MHz oscillator through an MMCM | `clk_wiz_0` |
-| Worst setup slack | 5.520 ns, all constraints met | `reports/timing_summary_routed.rpt` |
-| Fmax as placed | about 65 MHz, from 1 / (20.833 ns - 5.520 ns) | derived |
-| Worst hold slack | 0.020 ns | same report |
-| Critical path | Reset from `proc_sys_reset_0` to the PE registers of the 8 x 8 array: 14.3 ns, 96% of it routing, one LUT | same report |
-| Total on-chip power | 0.310 W (estimate) | `reports/power_routed.rpt` |
-
-The ten worst setup paths are all that reset net, so the limit today is reset fan-out and
-not the multiply-add inside a PE.
-
-| | LUTs | Flip-flops | Block RAM tiles | DSPs |
-|---|---|---|---|---|
-| **Whole design, placed** | **13,800** of 20,800 (66%) | **15,521** of 41,600 (37%) | **23** of 50 (46%) | **0** of 90 |
-| `AXIConv`: 8 x 8 array, engine, RAMs (synthesis) | 7,345 | 5,445 | 7 | 0 |
-| `AXIMatrix`: 2 x 2 array, controller, registers (synthesis) | 1,726 | 5,135 | 0 | 0 |
-| PicoRV32 (synthesis) | 931 | 579 | 0 | 0 |
-
-The placed total is from `reports/utilization_placed.rpt`. The per-block rows are from each block's own synthesis run, before optimization across
-blocks, so they do not add up to the placed total. The remainder is SmartConnect, the
-block RAM controller, the UART and reset logic. The 8 x 8-bit multipliers are built from
-LUTs and carry chains; none were mapped to DSP blocks.
-
-## How it was verified
-
-**1. Random jobs against a NumPy reference** (`tb/`)
-
-`tb/gen_vectors.py` picks operands, computes `A[:, :k] @ B[:k, :]` with NumPy and writes
-operands and expected results to `tb/vectors/`. `tb/tb_systolic_controller.sv` loads them,
-drives `systolic_controller`, and compares every result word. One run is 200 jobs for each
-of N = 1, 2, 3, 4 and 8 (1,000 jobs), with K random from 1 to 75.
-
-Checked on every job:
-
-- all N x N results equal NumPy's
-- `done` rises exactly `K + 2N - 1` clocks after the start is accepted, for one clock
-- `busy` is high for the whole job and low with `done`
-- operands are latched at start (the inputs are overwritten with random data one clock later)
-- operands past `k_len` are ignored (they are random in every job)
-- results hold while idle
-
-Checked on a random subset: a start with an illegal `k_len` is ignored, a start while
-busy is ignored, and a reset in the middle of a job clears everything and the rerun is
-correct. About half the jobs start on the clock right after the previous `done`.
-
-Directed jobs cover a true N x N product with the identity matrix, K = 1, and K = 75 with
-all operands at -128 or +127 (the largest sums in both directions).
-
-To confirm the testbench can fail, 13 bugs were injected into copies of the RTL one at a
-time, and it reported errors for every one: unsigned multiply, valid ignored in the PE,
-16-bit accumulator, `done` one clock early, `done` one clock late, start accepted while
-busy, no `k_len` range check, operands not latched, no stagger between lanes, sums not
-cleared at start, one term too many, reset leaving `busy` set, and reversed B columns.
-
-Run it:
+The CNN needs PyTorch, matplotlib and pyserial, the [Python version of CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html) unpacked in
+`host/Data`, and the trained network `model.pt` from
+[Adv_Attack](https://github.com/Setazzz15/Adv_Attack) in `host/`:
 
 ```
-python tb/gen_vectors.py                 # NumPy reference, add --seed N for other data
-bash tb/run_verilator.sh                 # Verilator 5 on Linux or WSL
+cd host/fpga_conv1
+python test_accuracy.py                 # the accuracy table above
+python test_accuracy.py --export ../../cifar    # weights and 1,000 images for the simulation
+bash ../../tb/run_conv1_engine.sh ../../cifar   # those 1,000 images through the conv1 engine
+python compare_speed.py --emulate       # without --emulate it uses the real board
 ```
 
-or in the Vivado Tcl Console:
+`python train_with_seed.py 1` in `host/` trains a new network. The graph in [docs/details.md](docs/details.md#training-the-cnn)
+comes from there. It overwrites `model.pt`, so keep a copy of the first one.
 
-```
-source <path to this repo>/tb/run_xsim.tcl
-```
+For the board, open `Matrix_multiplier.xpr` in Vivado 2025.2 and add `ip_repo/` under Settings, IP, Repository.
+Open the block design `matrix_soc`, then run Generate Output Products and Create HDL Wrapper on it, because those
+files are not in the repository. Then source `soc/tcl/03_build.tcl` in the Tcl Console. It comes back right away, so
+wait until the bitstream is done before you source `04_program.tcl`.
 
-Expected last line: `TB PASS: 1000 jobs matched the NumPy reference (N = 1, 2, 3, 4, 8).`
-It passes in both Verilator 5.020 and the Vivado 2025.2 simulator.
+## Where things are
 
-**2. Cycle-by-cycle test of the bare array** (`Matrix_multiplier.srcs/sim_1/new/systolic_NxN_test.sv`)
-
-Drives `Systolic_NxN` directly for N = 1 to 4 and checks every PE's partial sum on every
-clock, not only the final result.
-
-**3. Full-system simulation** (`soc/sim/tb_matrix_soc.sv`)
-
-Simulates the whole block design. The PicoRV32 runs the real firmware, and the testbench
-decodes the UART pin and passes when the firmware's self-test reports success.
-
-**4. On the board**
-
-The firmware runs each test on the array and again in plain C on the CPU, and checks both
-against values computed in Python. Captured from the board's serial port (`soc/logs/uart.txt`):
-
-```
-SMOKE C = [[22, 28], [9, 10]] PASS hw_cycles=3288 sw_cycles=9440
-CONV1 C = [[-1512, -20605], [-1689, -20555]] PASS hw_cycles=45900 sw_cycles=868614
-END ALL PASS
-```
-
-With the 8 x 8 engine, all 25,088 outputs of conv1 for one 32 x 32 image match the integer
-reference and take 42,168 clocks, 0.88 ms at 48 MHz. Details and the comparison with the
-CPU-only version are in `soc/README_phase4.md` and `soc/README_phase5.md`.
-
-## Repository layout
-
-| Path | Contents |
+| Folder | What's in it |
 |---|---|
-| `Matrix_multiplier.srcs/sources_1/new/` | RTL: `pe.sv`, `Systolic_NxN.sv`, `systolic_controller.sv`, `AXIMatrix.sv`, `conv1_engine.sv`, `AXIConv.sv`, and `fpga_top.sv` (a button-and-LED demo without the CPU) |
-| `Matrix_multiplier.srcs/sim_1/new/` | Array-level testbenches |
-| `tb/` | NumPy-referenced testbench for the controller and its run scripts |
-| `soc/` | Firmware, full-system testbench, Tcl build scripts, board logs, and the notes for each phase |
-| `host/` | PC side of the CNN demo: the PyTorch model and the scripts that send an image to the board and compare results |
-| `ip_repo/picorv32_axi/` | PicoRV32 packaged as a Vivado IP, as used by the block design |
-| `reports/` | The Vivado timing, utilization and power reports the numbers above come from |
-| `cmod_matrix.xdc`, `soc/cmod_soc.xdc` | Pin and clock constraints for the two tops |
+| `Matrix_multiplier.srcs/sources_1/new/` | The SystemVerilog: `pe.sv`, `systolic_2x2.sv`, `Systolic_NxN.sv`, `systolic_controller.sv`, `AXIMatrix.sv`, `conv1_engine.sv`, `AXIConv.sv` |
+| `tb/` | Tests against NumPy, and the script with the 20 bugs |
+| `soc/` | Firmware, Vivado scripts, logs from the board, notes for every step, and the first 2 x 2 engine in `earlier/` |
+| `host/` | PC side: the CNN, its training and the link to the board |
+| `docs/` | Details, graphs, the training log, the accuracy results, and the script that makes the animation |
+| `reports/` | Vivado's timing, size and power reports |
 
-## Known limits and what would come next
+The CPU is [PicoRV32](https://github.com/YosysHQ/picorv32) by Claire Xenia Wolf (ISC licence). SmartConnect, the
+block RAM parts, UART, clock and reset blocks are Xilinx IP.
 
-- **Reset fan-out sets the clock limit.** Registering the reset per block, or removing the
-  reset from datapath registers that do not need it, should raise Fmax.
-- **No DSP blocks are used.** 90 are free. Mapping each PE's multiply-add to a DSP48E1
-  would free LUTs and allow a larger array.
-- **Operands are stored twice in flip-flops in `AXIMatrix`.** The register file and the
-  controller's latched copy account for about 4,800 of its 5,135 flip-flops. Reading
-  operands from block RAM, as `conv1_engine` does, removes both copies.
-- **The interface is register-based.** An AXI-Stream input and output with backpressure
-  would let it sit in a data pipeline without a CPU.
-- **Transfer dominates on the board.** Computing conv1 for one image takes 0.88 ms; sending
-  the results over the UART takes seconds.
+## And my PC?
 
-## Third-party parts
+Beating my PC was not the goal, and the FPGA doesn't:
 
-PicoRV32 (Claire Xenia Wolf, YosysHQ, ISC licence) is the CPU. Its source and licence text are in
-`ip_repo/picorv32_axi/src/picorv32.v`. To rebuild the project after cloning, add `ip_repo/` under
-Settings, IP, Repository in Vivado so the block design can find it. SmartConnect, AXI BRAM Controller, Block Memory
-Generator, AXI UART Lite, Clocking Wizard and Processor System Reset are Xilinx IP.
+| | FPGA | PC (Intel Core i7-14700KF) |
+|---|---|---|
+| Clock | 48 MHz | 3,418 MHz |
+| Time for one image | 0.88 ms | 0.085 ms |
+| Clocks for one image | 42,168 | about 291,000 |
+
+The PC is about 10 times faster at this layer, but its clock is 71 times faster. How I measured this is in
+[docs/details.md](docs/details.md#compared-with-my-pc).
