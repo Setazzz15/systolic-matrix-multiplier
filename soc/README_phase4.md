@@ -1,6 +1,6 @@
 # Phase 4: all of conv1 on the board, three ways
 
-Added on 2026-11-22. Phases 1 to 3 are described in `README.md`.
+Step 3 in the main README. What came before is in `README.md`.
 
 ## Result on the Cmod A7-35T (one 32x32 image, all 28x28x32 = 25,088 conv1 outputs)
 
@@ -23,7 +23,7 @@ Sending the results to the PC at 125,000 baud takes about 9 s per image, far lon
 | `.../AXIConv.sv`, `AXIConv_bd.v` | AXI4-Lite registers for the engine, and the plain-Verilog shim the block design needs. |
 | Block design | `AXIConv_bd_0` on SmartConnect M03 at `0x3000_0000`. UART Lite set to "128000" (really 125,000 baud). Block RAM loads `soc/fw2/firmware_v2.coe`. |
 | `soc/fw2/` | Firmware version 2: serial protocol, three compute modes, power-on self-test. |
-| `soc/tcl/06_add_conv_engine.tcl` | Makes the block-design changes. Backup of the previous state is in `soc/backup_before_phase4/`. |
+| `soc/tcl/06_add_conv_engine.tcl` | Makes the block-design changes. |
 | `soc/tcl/07_board_test.tcl` | Uploads `soc/test/*.bin`, runs every row, saves the replies to `soc/logs/board_rows.bin`. |
 | `host/fpga_conv1/` | The Python side: `NetFPGA` and `compare_speed.py`. |
 

@@ -28,7 +28,7 @@ proc soc_validate {{tries 3}} {
     }
     return 0
 }
-# The UART's real baud rate: AXI UART Lite divides the 12 MHz clock by 16 x a whole number.
+# The UART's real baud rate: AXI UART Lite divides the system clock (12 MHz, later 48) by 16 x a whole number.
 proc soc_baud {} {
     if {[info exists ::soc_baud]} { return $::soc_baud }
     set f $::soc_dir/logs/uart_baud.txt

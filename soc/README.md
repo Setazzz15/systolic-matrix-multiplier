@@ -1,7 +1,7 @@
 # matrix_soc: PicoRV32 driving the systolic matrix multiplier
 
-Everything in this folder was added on 2026-11-22 to take the project through Phases 1 to 3:
-the CPU runs the multiplier, real C firmware, and one CNN conv1 tile that matches Python.
+The first part of the CPU system: the PicoRV32 runs the 2 x 2 array with C firmware, and one small piece of the CNN's
+first layer comes out the same as in Python. This is step 2 in the main README.
 
 ## Result on the Cmod A7-35T (captured over USB serial, COM4, 57600 baud)
 
@@ -14,7 +14,7 @@ The same lines come out of the Vivado behavioral simulation (`logs/` and the xsi
 ## How the pieces fit
 
     PicoRV32 --AXI4-Lite--> SmartConnect --+--> AXI BRAM Controller --> 64 KB block RAM   0x0000_0000 (program + data + stack)
-                                           +--> AXIMatrix_bd (your systolic array)         0x1000_0000
+                                           +--> AXIMatrix_bd (the systolic array)          0x1000_0000
                                            +--> AXI UART Lite (USB serial, 57600 baud)     0x2000_0000
 
 AXIMatrix registers (offsets from 0x1000_0000): 0x00 START / status (bit0 BUSY, bit1 DONE),
@@ -28,9 +28,8 @@ AXIMatrix registers (offsets from 0x1000_0000): 0x00 START / status (bit0 BUSY, 
 | `fw/`  | Firmware: `start.S` (stack, clear .bss), `link.ld` (memory layout), `main.c` (driver + tests), `matrix.h` (register map), `conv_tile.h` (generated CNN test data), `firmware.coe` (what the block RAM is initialised with). `matrix_smoke.S` / `smoke.coe` are the first hand-written assembly test. |
 | `py/`  | `conv1_tile_np.py`: reads `model.pt` from the Adv_Attack CNN project (see `host/`), quantizes two patches and two conv1 filters to 8 bits, prints the expected sums and writes `conv_tile.h`. Needs only numpy. |
 | `sim/` | `tb_matrix_soc.sv`: full-system testbench. Drives clock and reset, decodes the UART pin, passes when it sees `END ALL PASS`. |
-| `tcl/` | Scripts run from the Vivado Tcl Console with `source C:/Users/Sebastian/Matrix_multiplier/soc/tcl/<name>.tcl`. |
+| `tcl/` | Scripts run from the Vivado Tcl Console with `source <path to this repo>/soc/tcl/<name>.tcl`. |
 | `logs/` | Output of each script, plus `uart.txt` (raw capture from the board). |
-| `backup/` | `matrix_soc.bd` and the `.xpr` as they were before any change. |
 
 ## Scripts
 
@@ -47,7 +46,7 @@ AXIMatrix registers (offsets from 0x1000_0000): 0x00 START / status (bit0 BUSY, 
 - `matrix_soc_wrapper` created and set as the design top. Simulation top is `tb_matrix_soc`.
 - `soc/cmod_soc.xdc` added; `cmod_matrix.xdc` (the button demo's pins) is disabled, not deleted.
 - `Systolic_NxN.vh` was copied to `Systolic_NxN.sv` and the project now uses the `.sv`. The `.vh` is still on disk, unused.
-- Your RTL (`pe.sv`, `Systolic_NxN`, `systolic_controller.sv`, `AXIMatrix.sv`) was not edited.
+- The RTL (`pe.sv`, `Systolic_NxN`, `systolic_controller.sv`, `AXIMatrix.sv`) was not edited.
 
 ### Going back to the button demo (fpga_top)
 
@@ -62,13 +61,13 @@ Swap the three values to return to the CPU design.
 ## Changing the firmware
 
 `fw/build.sh` compiles with clang + lld for `rv32i` (it was built on a separate Linux machine; there is no
-RISC-V compiler on this PC yet). After producing a new `firmware.coe`, run scripts 1, 3 and 4 again:
+RISC-V compiler on the Vivado PC). After producing a new `firmware.coe`, run scripts 1, 3 and 4 again:
 the program is part of the bitstream.
 
 ## Things to know before Phase 4
 
 - Of the 45,900 cycles for the CONV1 job, the array computes for 78. The rest is the CPU writing 75
-  operand words one at a time (about 600 cycles each through SmartConnect). Data movement is the bottleneck.
+  operand words one at a time (about 600 cycles each, mostly to fetch its own instructions over the bus). Data movement is the bottleneck.
 - The test image is a synthetic pattern, not a CIFAR-10 photo.
 - `cifar10_training.py` feeds the model images with rows and columns swapped (`transpose(1,3)`),
   scaled 0..1 with no mean/std normalisation. Real images must be fed the same way.

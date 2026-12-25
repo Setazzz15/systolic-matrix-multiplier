@@ -84,7 +84,7 @@ static void engine_load_weights(int pairs) {
 static unsigned int row_engine(int y) {
     CONV_CYCLES = 0;
     CONV_ROW = (unsigned int)y;
-    CONV_CONTROL = 1;                              /* START: 224 jobs run with no CPU involvement */
+    CONV_CONTROL = 1;                              /* START: 16 jobs (224 with the 2x2 array) run with no CPU involvement */
     while (!(CONV_CONTROL & 2)) { }
     unsigned int cycles = CONV_CYCLES;             /* counted by the hardware itself */
     int *r = res;

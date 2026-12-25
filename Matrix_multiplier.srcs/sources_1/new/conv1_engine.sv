@@ -13,8 +13,9 @@
 // Those lanes compute garbage that is stored but never read.
 //
 // What had to change from the 2 x 2 engine, and why
-//   1. Pixels: N lanes need N different pixels in the same clock, but one block RAM has only
-//      2 read ports. So the image is kept in N/2 identical RAMs. A load writes all of them.
+//   1. Pixels: N lanes read N pixels in the same clock, but one block RAM has only 2 read
+//      ports. So the image is kept in N/2 identical RAMs. A load writes all of them.
+//      (Because of the stagger at most 3 of the 8 pixels are different, so 2 RAMs would do.)
 //   2. Weights: one RAM per pair of filters, read together, so all N weights of a term arrive
 //      in one clock.
 //   3. Stagger: lane i must run i terms behind lane 0 (same rule as k = counter - i in
@@ -25,7 +26,7 @@
 //      while the next job is already being fed.
 //////////////////////////////////////////////////////////////////////////////////
 module conv1_engine #(
-    parameter int N = 8                // lanes each way: 4, 8 or 16
+    parameter int N = 8                // lanes each way: 4 or 8 (with 16 the results can't be stored fast enough)
 ) (
     input  logic clk,
     input  logic rst,

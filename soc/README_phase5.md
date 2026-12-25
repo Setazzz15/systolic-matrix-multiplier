@@ -1,6 +1,6 @@
 # After Phase 4: 48 MHz clock and an 8x8 array
 
-Added on 2026-11-22. Earlier work is described in `README.md` and `README_phase4.md`.
+Steps 4 and 5 in the main README. What came before is in `README.md` and `README_phase4.md`.
 
 ## Result on the Cmod A7-35T (conv1 of one image, 25,088 outputs, every value checked against the reference)
 
@@ -18,8 +18,8 @@ One image including serial transfer at 230,400 baud: about 5 s.
 | Where | What |
 |---|---|
 | Block design | `clk_wiz_0` (Clocking Wizard, 12 -> 48 MHz) feeds every block; its `locked` output drives `proc_sys_reset_0/dcm_locked`. UART Lite at 230400 baud. |
-| `Matrix_multiplier.srcs/sources_1/new/conv1_engine.sv` | Rewritten for `N` lanes (default 8). Instantiates `Systolic_NxN #(.N(8))`. The 2x2 version is in `soc/backup_before_8x8/`. |
-| `soc/tcl/08_clock_48mhz.tcl`, `09_engine_8x8.tcl` | The scripts that made the two changes. Block-design backup in `soc/backup_before_48mhz/`. |
+| `Matrix_multiplier.srcs/sources_1/new/conv1_engine.sv` | Rewritten for `N` lanes (default 8). Instantiates `Systolic_NxN #(.N(8))`. The 2x2 version is `soc/earlier/conv1_engine_2x2.sv`. |
+| `soc/tcl/08_clock_48mhz.tcl`, `09_engine_8x8.tcl` | The scripts that made the two changes. |
 | `host/fpga_conv1/` | `CLOCK_HZ` is 48 MHz and the default baud rate is 230400. |
 
 Not changed: `pe.sv`, `Systolic_NxN.sv`, `AXIConv.sv`, the firmware binary, the register map.
